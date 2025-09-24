@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ru">
+	<head>
+		<meta charset="utf-8" />
+		<title>Тэг — Игра (split-screen)</title>
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<style>
+			html,
+			body {
+				height: 100%;
+				margin: 0;
+			}
+			body {
+				background-color: #d2b48c;
+				background-image: linear-gradient(315deg, #d2b48c 0%, #f5deb3 74%);
+				font-family: 'Comfortaa', cursive;
+				overflow: hidden;
+			}
+			#timer {
+				position: absolute;
+				top: 8px;
+				left: 50%;
+				transform: translateX(-50%);
+				font-size: 26px;
+				font-weight: 700;
+				z-index: 10;
+				color: #000;
+				background: rgba(255, 255, 255, 0.25);
+				backdrop-filter: blur(6px);
+				padding: 6px 12px;
+				border-radius: 6px;
+				border: 1px solid rgba(0, 0, 0, 0.2);
+			}
+			canvas {
+				display: block;
+				width: 100vw;
+				height: 100vh;
+			}
+			#hint {
+				position: absolute;
+				left: 8px;
+				bottom: 8px;
+				font-size: 12px;
+				color: #000;
+				background: rgba(255, 255, 255, 0.25);
+				backdrop-filter: blur(6px);
+				padding: 6px;
+				border-radius: 6px;
+				border: 1px solid rgba(0, 0, 0, 0.2);
+			}
+		</style>
+	</head>
+	<body>
+		<div id="timer">15</div>
+		<canvas id="gameCanvas"></canvas>
+		<div id="hint">
+			P1: WASD + Q &nbsp;&nbsp; P2: Arrows + RightCtrl &nbsp;&nbsp; P3: IJKL + U
+			&nbsp;&nbsp; P4: TFGH + R
+		</div>
+
+		<script>
+			const canvas = document.getElementById('gameCanvas')
+			const ctx = canvas.getContext('2d')
+
+			function resize() {
+				canvas.width = window.innerWidth
+				canvas.height = window.innerHeight
+			}
+			window.addEventListener('resize', resize)
+			resize()
+
+			const numPlayers = parseInt(localStorage.getItem('players')) || 2
+			if (![2, 4].includes(numPlayers)) localStorage.setItem('players', 2)
+
+			const MAP_W = 1600,
+				MAP_H = 1200,
+				PLAYER_SIZE = 36 * 3,
+				BASE_SPEED = 4,
+				GAME_TIME = parseInt(localStorage.getItem('gameTime')) || 15,
+				TAG_COOLDOWN_MS = 200
+
+			const controls = [
+				{
+					up: 'KeyW',
+					down: 'KeyS',
+					left: 'KeyA',
+					right: 'KeyD',
+					action: 'KeyQ',
+				},
+				{
+					up: 'ArrowUp',
+					down: 'ArrowDown',
+					left: 'ArrowLeft',
+					right: 'ArrowRight',
+					action: 'ControlRight',
+				},
+				{
+					up: 'KeyI',
+					down: 'KeyK',
+					left: 'KeyJ',
+					right: 'KeyL',
+					action: 'KeyU',
+				},
+				{
+					up: 'KeyT',
+					down: 'KeyG',
+					left: 'KeyF',
+					right: 'KeyH',
+					action: 'KeyR',
+				},
+			]
+
+			const colors = ['#000', '#444', '#666', '#999']
+
+			const players = []
+			for (let i = 0; i < numPlayers; i++) {
+				players.push({
+					x: Math.random() * (MAP_W - PLAYER_SIZE),
+					y: Math.random() * (MAP_H - PLAYER_SIZE),
+					color: colors[i] || '#000',
+					keys: controls[i],
+					it: false,
+					speed: BASE_SPEED,
+					abilityUsed: false,
+				})
+			}
+			players[Math.floor(Math.random() * numPlayers)].it = true
+
+			const keysPressed = {}
+			document.addEventListener('keydown', e => {
+				if (
+					['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(
+						e.code
+					)
+				)
+					e.preventDefault()
+				keysPressed[e.code] = true
+				for (const p of players) {
+					if (!p.abilityUsed && e.code === p.keys.action) useAbility(p)
+				}
+			})
+			document.addEventListener('keyup', e => {
+				keysPressed[e.code] = false
+			})
+
+			let startTime = Date.now(),
+				lastTagTime = 0
+			const timerDiv = document.getElementById('timer')
+
+			function getElapsedSeconds() {
+				return (Date.now() - startTime) / 1000
+			}
+
+			function updatePhysics() {
+				for (const p of players) {
+					if (keysPressed[p.keys.up]) p.y -= p.speed
+					if (keysPressed[p.keys.down]) p.y += p.speed
+					if (keysPressed[p.keys.left]) p.x -= p.speed
+					if (keysPressed[p.keys.right]) p.x += p.speed
+					p.x = Math.max(0, Math.min(MAP_W - PLAYER_SIZE, p.x))
+					p.y = Math.max(0, Math.min(MAP_H - PLAYER_SIZE, p.y))
+				}
+				const itPlayer = players.find(p => p.it)
+				if (itPlayer) {
+					for (const p of players) {
+						if (p === itPlayer) continue
+						if (
+							rectsOverlap(
+								p.x,
+								p.y,
+								PLAYER_SIZE,
+								PLAYER_SIZE,
+								itPlayer.x,
+								itPlayer.y,
+								PLAYER_SIZE,
+								PLAYER_SIZE
+							)
+						) {
+							const now = Date.now()
+							if (now - lastTagTime > TAG_COOLDOWN_MS) {
+								itPlayer.it = false
+								p.it = true
+								lastTagTime = now
+								break
+							}
+						}
+					}
+				}
+			}
+
+			function rectsOverlap(x1, y1, w1, h1, x2, y2, w2, h2) {
+				return x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2
+			}
+
+			function useAbility(player) {
+				player.abilityUsed = true
+				for (const p of players) {
+					if (p !== player) {
+						p.speed = BASE_SPEED / 2
+						setTimeout(() => {
+							p.speed = BASE_SPEED
+						}, 3000)
+					}
+				}
+			}
+
+			function draw() {
+				ctx.clearRect(0, 0, canvas.width, canvas.height)
+				const viewports = []
+				if (numPlayers === 2) {
+					const vw = Math.floor(canvas.width / 2),
+						vh = canvas.height
+					viewports.push({ vx: 0, vy: 0, vw, vh, player: players[0] })
+					viewports.push({ vx: vw, vy: 0, vw, vh, player: players[1] })
+				} else {
+					const vw = Math.floor(canvas.width / 2),
+						vh = Math.floor(canvas.height / 2)
+					viewports.push({ vx: 0, vy: 0, vw, vh, player: players[0] })
+					viewports.push({ vx: vw, vy: 0, vw, vh, player: players[1] })
+					viewports.push({ vx: 0, vy: vh, vw, vh, player: players[2] })
+					viewports.push({ vx: vw, vy: vh, vw, vh, player: players[3] })
+				}
+
+				for (const vp of viewports)
+					drawViewport(vp.vx, vp.vy, vp.vw, vp.vh, vp.player)
+
+				ctx.save()
+				ctx.strokeStyle = '#000'
+				ctx.lineWidth = 2
+				if (numPlayers === 2) {
+					const midX = Math.floor(canvas.width / 2)
+					ctx.beginPath()
+					ctx.moveTo(midX, 0)
+					ctx.lineTo(midX, canvas.height)
+					ctx.stroke()
+				} else {
+					const midX = Math.floor(canvas.width / 2),
+						midY = Math.floor(canvas.height / 2)
+					ctx.beginPath()
+					ctx.moveTo(midX, 0)
+					ctx.lineTo(midX, canvas.height)
+					ctx.moveTo(0, midY)
+					ctx.lineTo(canvas.width, midY)
+					ctx.stroke()
+				}
+				ctx.restore()
+
+				const elapsed = getElapsedSeconds()
+				const left = Math.max(0, Math.ceil(GAME_TIME - elapsed))
+				timerDiv.textContent = `Время: ${left}s`
+			}
+
+			function drawViewport(vx, vy, vw, vh, player) {
+				ctx.save()
+				ctx.beginPath()
+				ctx.rect(vx, vy, vw, vh)
+				ctx.clip()
+
+				const maxCamX = Math.max(0, MAP_W - vw),
+					maxCamY = Math.max(0, MAP_H - vh)
+				let camX = player.x + PLAYER_SIZE / 2 - vw / 2,
+					camY = player.y + PLAYER_SIZE / 2 - vh / 2
+				camX = Math.max(0, Math.min(maxCamX, camX))
+				camY = Math.max(0, Math.min(maxCamY, camY))
+				ctx.translate(vx - camX, vy - camY)
+
+				ctx.fillStyle = '#d2b48c'
+				ctx.fillRect(0, 0, MAP_W, MAP_H)
+
+				for (const p of players) {
+					if (p.it) {
+						ctx.fillStyle = 'rgba(255,0,0,0.35)'
+						ctx.shadowColor = 'rgba(255,0,0,0.4)'
+						ctx.shadowBlur = 12
+					} else {
+						ctx.fillStyle = 'rgba(255,255,255,0.15)'
+						ctx.shadowColor = 'rgba(0,0,0,0.2)'
+						ctx.shadowBlur = 6
+					}
+					ctx.fillRect(p.x, p.y, PLAYER_SIZE, PLAYER_SIZE)
+					ctx.strokeStyle = p.abilityUsed ? '#000' : 'purple'
+					ctx.lineWidth = 2
+					ctx.strokeRect(p.x, p.y, PLAYER_SIZE, PLAYER_SIZE)
+					ctx.font = '32px Comfortaa'
+					ctx.fillStyle = '#fff'
+					ctx.fillText(
+						(players.indexOf(p) + 1).toString(),
+						p.x + PLAYER_SIZE / 2 - 10,
+						p.y + PLAYER_SIZE / 2 + 10
+					)
+				}
+
+				// Мини-радар
+				for (const p of players) {
+					if (p === player) continue
+					const relX =
+						p.x + PLAYER_SIZE / 2 - player.x - PLAYER_SIZE / 2 + vw / 2
+					const relY =
+						p.y + PLAYER_SIZE / 2 - player.y - PLAYER_SIZE / 2 + vh / 2
+					let markerX = relX,
+						markerY = relY,
+						margin = 10
+					if (relX < 0) markerX = margin
+					if (relX > vw) markerX = vw - margin
+					if (relY < 0) markerY = margin
+					if (relY > vh) markerY = vh - margin
+					if (relX < 0 || relX > vw || relY < 0 || relY > vh) {
+						ctx.save()
+						ctx.setTransform(1, 0, 0, 1, 0, 0)
+						ctx.fillStyle = p.it ? 'rgba(255,0,0,0.5)' : 'rgba(255,255,255,0.5)'
+						ctx.beginPath()
+						ctx.arc(vx + markerX, vy + markerY, 8, 0, Math.PI * 2)
+						ctx.fill()
+						ctx.restore()
+					}
+				}
+
+				ctx.setTransform(1, 0, 0, 1, 0, 0)
+				ctx.fillStyle = '#000'
+				ctx.font = '16px Comfortaa'
+				const idx = players.indexOf(player)
+				const label = `P${idx + 1}` + (player.it ? ' — С хвостом' : '')
+				const tw = ctx.measureText(label).width
+				ctx.fillText(label, vx + vw - tw - 10, vy + vh - 10)
+				ctx.restore()
+			}
+
+			let rafId = null
+			function loop() {
+				updatePhysics()
+				draw()
+				if (getElapsedSeconds() >= GAME_TIME) {
+					endGame()
+					return
+				}
+				rafId = requestAnimationFrame(loop)
+			}
+			loop()
+
+			function endGame() {
+				if (rafId) cancelAnimationFrame(rafId)
+				const winnerIndex = players.findIndex(p => p.it)
+				const winner = winnerIndex >= 0 ? winnerIndex + 1 : 1
+				localStorage.setItem('winner', winner)
+				setTimeout(() => {
+					window.location.href = 'result.html'
+				}, 150)
+			}
+		</script>
+	</body>
+</html>

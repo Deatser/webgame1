@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+	<head>
+		<meta charset="UTF-8" />
+		<title>Тэг — Результат</title>
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+		<!-- Подключаем шрифт Comfortaa -->
+		<link
+			href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap"
+			rel="stylesheet"
+		/>
+
+		<!-- Подключаем отдельный CSS для result -->
+		<link rel="stylesheet" href="result.css" />
+	</head>
+	<body>
+		<div class="result-container">
+			<h1>Игра окончена!</h1>
+			<p id="winnerText">Победитель: P1</p>
+
+			<div class="buttons">
+				<button id="btnRestart2">Играть снова</button>
+			</div>
+		</div>
+
+		<script>
+			const winner = localStorage.getItem('winner') || '1'
+			document.getElementById(
+				'winnerText'
+			).textContent = `Победитель: P${winner}`
+
+			document.getElementById('btnRestart2').addEventListener('click', () => {
+				localStorage.setItem('players', 2)
+				window.location.href = 'index.html'
+			})
+		</script>
+	</body>
+</html>
